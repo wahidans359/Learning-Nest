@@ -1,7 +1,7 @@
 // user.repository.ts
 import { DataSource, MongoRepository } from 'typeorm';
 import { ObjectId } from 'mongodb';
-import { User } from './entities/user.entity';
+import { User } from '../entities/user.entity';
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
