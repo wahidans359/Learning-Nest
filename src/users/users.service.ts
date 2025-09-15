@@ -1,73 +1,103 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { User } from './user.schema';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-
+import { UserRepository } from './user.repository';
+import { ObjectId } from 'mongodb';
 @Injectable()
 export class UsersService {
-  constructor(@InjectModel(User.name) private userModel: Model<User>) {}
+  constructor(private readonly userRepo: UserRepository) {}
   async create(createUserDto: CreateUserDto) {
-    const existingUser = await this.userModel
-      .findOne({ email: createUserDto.email })
-      .exec();
+    const existingUser = await this.userRepo.findByEmail(createUserDto.email);
     if (existingUser) {
-      return { message: 'User already exists', data: existingUser };
+      // return { message: 'User already exists', data: existingUser };
+      throw new ConflictException('User with this email already exists');
     }
-    const user = new this.userModel(createUserDto);
+    const user = this.userRepo.create(createUserDto);
     if (!user) {
-      return { message: 'User not created', data: user };
+      throw new ConflictException('Error creating user');
     }
-    return user.save();
+    return this.userRepo.save(user);
   }
 
   async findAll() {
-    const user = await this.userModel.find().exec();
+    const user = await this.userRepo.find();
     if (!user) {
-      return { message: 'Users found', data: user };
+      return { message: 'Users not found', data: user };
     }
-    return user;
+
+    return { message: 'Users found', data: user };
   }
 
   async findOne(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new BadRequestException('Invalid user ID');
+    if (id && !ObjectId.isValid(id)) {
+      return { message: 'Invalid user ID', data: null };
     }
-    const user = await this.userModel.findOne({ _id: id }).exec();
+    const user = await this.userRepo.findById(id);
     if (!user) {
       return { message: 'User not found', data: user };
     }
-    return user;
+    return { message: 'User found', data: user };
   }
 
   async update(id: string, updateUserDto: UpdateUserDto) {
+    if (id && !ObjectId.isValid(id)) {
+      return { message: 'Invalid user ID', data: null };
+    }
     if (updateUserDto.email) {
-      const existingUser = await this.userModel
-        .findOne({ email: updateUserDto.email })
-        .exec();
-      if (existingUser && existingUser._id != id) {
+      const existingUser = await this.userRepo.findByEmail(updateUserDto.email);
+      if (existingUser && existingUser._id.toString() !== id) {
         return { message: 'Email already in use', data: existingUser };
       }
     }
-
-    const updatedUser = await this.userModel
-      .findByIdAndUpdate(id, updateUserDto, { new: true })
-      .exec();
+    const user = await this.userRepo.findById(id);
+    if (!user) {
+      return { message: 'User not found', data: null };
+    }
+    Object.assign(user, updateUserDto);
+    const updatedUser = await this.userRepo.save(user);
     if (!updatedUser) {
-      return { message: 'User not found', data: updatedUser };
+      return {
+        message: 'There was an error while updating user.',
+        data: updatedUser,
+      };
     }
     return { message: 'User updated', data: updatedUser };
   }
 
   async remove(id: string) {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new BadRequestException('Invalid user ID');
+    if (!id) {
+      return { message: 'ID is a required field.', data: null };
     }
-    const deletedUser = await this.userModel.findByIdAndDelete(id).exec();
-    if (!deletedUser) {
-      return { message: 'User not found', data: deletedUser };
+    if (!ObjectId.isValid(id)) {
+      return { message: 'Invalid user ID', data: null };
     }
-    return { message: 'User deleted', data: deletedUser };
+    const user = await this.userRepo.findById(id);
+    if (!user) {
+      return { message: 'User not found', data: null };
+    }
+    const deletedUser = await this.userRepo.delete(user);
+    if (deletedUser.affected === 0) {
+      return { message: 'User not deleted', data: null };
+    }
+    return {
+      message: 'User deleted',
+      deletedUserAffected: deletedUser.affected,
+      data: user,
+    };
+  }
+  async deleteUserWithNullFields() {
+    const result = await this.userRepo.deleteMany({
+      $or: [{ name: null }, { email: null }, { age: null }],
+    });
+    if (result.deletedCount === 0) {
+      return {
+        message: 'No users with null fields found to delete',
+        deletedCount: result.deletedCount,
+      };
+    }
+    return {
+      message: 'Deleted rows with null fields successfully',
+      deletedCount: result.deletedCount,
+    };
   }
 }

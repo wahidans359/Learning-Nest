@@ -35,6 +35,11 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto);
   }
 
+  @Delete('/clean')
+  cleanByDeletingNullFields() {
+    return this.usersService.deleteUserWithNullFields();
+  }
+
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.usersService.remove(id);
